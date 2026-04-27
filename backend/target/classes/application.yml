@@ -1,0 +1,156 @@
+spring:
+  application:
+    name: SentryAI
+
+  # ── Database ──────────────────────────────────────────────────────────────
+  datasource:
+    url: jdbc:postgresql://localhost:5433/sentryai
+    username: ${DB_USERNAME:sentryai}
+    password: ${DB_PASSWORD:sentryai_pass}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 30000
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: true
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+
+  # ── Spring AI ─────────────────────────────────────────────────────────────
+  ai:
+    # OpenAI (default active provider)
+    openai:
+      api-key: ${OPENAI_API_KEY:your-openai-key}
+      chat:
+        options:
+          model: gpt-4o
+          temperature: 0.7
+          max-tokens: 4096
+      embedding:
+        options:
+          model: text-embedding-3-small
+
+    # Azure OpenAI
+    azure:
+      openai:
+        api-key: ${AZURE_OPENAI_KEY:your-azure-key}
+        endpoint: ${AZURE_OPENAI_ENDPOINT:https://your-resource.openai.azure.com/}
+        chat:
+          options:
+            deployment-name: ${AZURE_DEPLOYMENT:gpt-4o}
+            temperature: 0.7
+            max-tokens: 4096
+
+    # Ollama (local)
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      chat:
+        options:
+          model: ${OLLAMA_MODEL:llama3}
+          temperature: 0.7
+      embedding:
+        options:
+          model: nomic-embed-text
+
+    # Google Gemini (GenAI)
+    google:
+      genai:
+        api-key: ${GOOGLE_GENAI_API_KEY:your-gemini-key}
+        chat:
+          options:
+            model: ${GEMINI_MODEL:gemini-1.5-flash}
+            temperature: 0.7
+
+    # PGVector store
+    vectorstore:
+      pgvector:
+        table-name: vector_store_v2
+        index-type: HNSW
+        distance-type: COSINE_DISTANCE
+        dimensions: 768 # Matches nomic-embed-text.
+        initialize-schema: true
+
+  # ── Servlet multipart ─────────────────────────────────────────────────────
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 100MB
+
+  # ── Jackson ───────────────────────────────────────────────────────────────
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+    time-zone: UTC
+
+# ── Server ──────────────────────────────────────────────────────────────────
+server:
+  port: 8080
+  error:
+    include-message: always
+
+# ── JWT ─────────────────────────────────────────────────────────────────────
+jwt:
+  secret: ${JWT_SECRET:SentryAI-Super-Secret-Key-Change-In-Production-256bit}
+  expiration-ms: 86400000       # 24 hours
+  refresh-expiration-ms: 604800000  # 7 days
+
+# ── SentryAI Custom Config ───────────────────────────────────────────────────
+sentryai:
+  # Active LLM provider: OPENAI | AZURE_OPENAI | OLLAMA | DB_DRIVEN
+  active-provider: ${ACTIVE_LLM_PROVIDER:OLLAMA}
+
+  rag:
+    chunk-size: 800
+    chunk-overlap: 100
+    top-k: 5
+    similarity-threshold: 0.5
+
+  agent:
+    max-iterations: 5
+    timeout-seconds: 30
+
+  rate-limit:
+    requests-per-minute: 60
+    burst-capacity: 10
+
+  mcp:
+    splunk:
+      base-url: ${SPLUNK_URL:http://localhost:8089}
+      token: ${SPLUNK_TOKEN:your-splunk-token}
+      enabled: ${SPLUNK_ENABLED:false}
+    rest-api:
+      timeout-seconds: 10
+
+  memory:
+    max-messages: 20   # sliding window
+
+# ── Actuator (health check only) ───────────────────────────────────
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always
+
+# ── Logging ────────────────────────────────────────────
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+  level:
+    root: INFO
+    com.sentryai: DEBUG
+    org.springframework.ai: DEBUG
+    org.springframework.security: DEBUG

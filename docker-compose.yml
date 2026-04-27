@@ -1,0 +1,84 @@
+version: "3.9"
+
+services:
+
+  # ── PostgreSQL with pgvector ──────────────────────────────────────────────
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: sentryai-postgres
+    environment:
+      POSTGRES_DB: sentryai
+      POSTGRES_USER: sentryai
+      POSTGRES_PASSWORD: sentryai_pass
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sentryai"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - sentryai-net
+
+  # ── Ollama (local LLM) ────────────────────────────────────────────────────
+  ollama:
+    image: ollama/ollama:latest
+    container_name: sentryai-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - sentryai-net
+    profiles:
+      - local-llm  # Only start with: docker-compose --profile local-llm up
+
+  # ── Spring Boot Backend ───────────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: sentryai-backend
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/sentryai
+      DB_USERNAME: sentryai
+      DB_PASSWORD: sentryai_pass
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      JWT_SECRET: ${JWT_SECRET:-SentryAI-Super-Secret-Change-In-Prod-At-Least-256bits}
+      ACTIVE_LLM_PROVIDER: ${ACTIVE_LLM_PROVIDER:-OPENAI}
+      OLLAMA_BASE_URL: http://ollama:11434
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - sentryai-net
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ── React Frontend (production build served by nginx) ─────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: sentryai-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    networks:
+      - sentryai-net
+
+volumes:
+  postgres_data:
+  ollama_data:
+
+networks:
+  sentryai-net:
+    driver: bridge
